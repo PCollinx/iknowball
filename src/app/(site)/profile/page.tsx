@@ -125,7 +125,7 @@ async function ProfileScreen({ searchParams }: { searchParams: SearchParams }) {
 
         {admin && (
           <Section title="The maker">
-            <p>Days, lists, Clash, jobs and the waitlist. Staff only.</p>
+            <p>Days, lists, Clash, jobs and posts. Staff only.</p>
             <Link href="/maker" className="btn-navy btn-press mt-3 flex w-full items-center justify-between px-3.5 py-2.5 font-display text-2xl uppercase">
               <span>Open the maker</span>
               <Arrow />

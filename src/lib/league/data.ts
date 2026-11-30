@@ -6,7 +6,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isTestSite } from "@/lib/daily/sample";
 import { gapLine } from "./standing";
 import { fanSeasonTable, seasonStartsOn, seasonTable, seasonWeeks, type FanSeasonRow, type SeasonRow, type SeasonWeek } from "./season";
-import { claimMine } from "./waitlist";
 import { addDays, gameDate, gameDateClosesAt, matchweekBounds, seasonOf } from "@/lib/time";
 import { fanbaseTable, movement, weekTable, type FanbaseRow, type WeekPart, type WeekRow, type WeekSprint } from "./week";
 
@@ -255,7 +254,7 @@ export type Hub = {
 };
 
 export async function getHub(): Promise<Hub> {
-  const [me] = await Promise.all([currentUserId(), claimMine()]);
+  const me = await currentUserId();
   const week = currentWeek();
   const none = { week, leagues: [], everyone: { position: null, players: 0, points: 0, moved: null }, club: null, fanbase: { position: null, clubs: 0 } };
   if (!me) return none;

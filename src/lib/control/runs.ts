@@ -2,7 +2,6 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import { draftEmptyDays, publishDueDrafts } from "@/lib/drafts/draft-job";
 import { importDueClubs } from "@/lib/drafts/import-job";
-import { sendLaunchEmails } from "@/lib/launch/send";
 import { eveningWhistle, morningWhistle } from "@/lib/push/jobs";
 import { postsBuzz } from "@/lib/posts/buzz";
 import { syncFixtures } from "@/lib/fixtures/sync";
@@ -57,8 +56,6 @@ const WORK: Record<JobName, () => Promise<Outcome>> = {
     if (error) throw error;
     return { summary: { ...drafts, published }, problems: [...draftProblems(drafts), ...dailyProblems(data ?? [], [today, addDays(today, 1)])] };
   },
-  // A Resend failure throws, so it's reported as a failed run; rows sent before it stay marked.
-  "launch-email": async () => ({ summary: await sendLaunchEmails(), problems: [] }),
   "whistle-morning": async () => {
     const summary = await morningWhistle();
     return { summary, problems: whistleProblems(summary) };
