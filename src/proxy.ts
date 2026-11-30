@@ -1,24 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { BETA_COOKIE, PLAYED_COOKIE, betaPass, gated, waitlistUp } from "@/lib/waitlist";
 
-// Keeps the Supabase session cookie fresh on every page request. While the
-// waitlist is up (src/lib/waitlist.ts), the live site shows it in place of the
-// games, except to browsers holding the beta invite's cookie. Test sites never
-// switch: there the waitlist is at /waitlist. Home is the welcome for new
-// players; one who has played a Daily goes from / straight to /daily
+/** Set once a player has played a Daily: / then goes straight to /daily
+ * instead of the welcome. Holds no data, just "1" (listed in /privacy). */
+const PLAYED_COOKIE = "ikb_played";
+
+// Keeps the Supabase session cookie fresh on every page request. Home is the
+// welcome for new players; one who has played a Daily goes from / straight to /daily
 // (Collins, 11 Nov 2026), remembered by a cookie so the database is asked
 // once. The navbar's 00 Home opens the welcome at /welcome for everyone.
 export async function proxy(request: NextRequest) {
-  if (
-    process.env.VERCEL_ENV === "production" &&
-    waitlistUp() &&
-    gated(request.nextUrl.pathname) &&
-    !betaPass(request.cookies.get(BETA_COOKIE)?.value, process.env.BETA_CODE)
-  ) {
-    return NextResponse.rewrite(new URL("/waitlist", request.url));
-  }
-
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   let response = NextResponse.next({ request });

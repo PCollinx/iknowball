@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   description: "What iKnowBall collects, why, who it's shared with, and how to get it deleted.",
 };
 
-const UPDATED = "11 Nov 2026";
+const UPDATED = "30 Nov 2026";
 
 const SECTIONS = [
   ["collect", "What we collect"],
@@ -32,7 +32,7 @@ const HELPERS = [
   ["Vercel", "Hosting"],
   ["PostHog (EU)", "Usage analytics"],
   ["Sentry", "Error reports"],
-  ["Resend", "Sign-in emails and the launch email"],
+  ["Resend", "Sign-in emails"],
   ["Google", "Sign-in, if you choose it"],
 ] as const;
 
@@ -89,8 +89,8 @@ export default function PrivacyPage() {
             For each Daily: when you started and finished, the answers you typed or tapped (wrong ones too), and your score. For
             Clash: your sprints and the challenge links you make. For the League: the leagues you start or join, and their names.
           </Item>
-          <Item name="If you join the waitlist">
-            Your email, plus your name, club, league name and how many mates you&apos;d bring, if you fill those in. We use the email to send you one email when the games open, with a link to unsubscribe.
+          <Item name="The waitlist">
+            Before launch we kept a waitlist. It has been deleted: we no longer hold any emails, names or clubs from it.
           </Item>
           <Item name="How the app is used">
             Pages visited, buttons pressed and your device and browser type, through PostHog analytics. This uses an anonymous
