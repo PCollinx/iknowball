@@ -110,13 +110,26 @@ export function parseClubPlayers(json: { results: { bindings: Binding[] } }): Sp
   return [...byStatement.values()];
 }
 
-export async function fetchClubPlayers(wikipediaTitle: string): Promise<Spell[]> {
+/** Thrown when a run's deadline leaves no room for another Wikidata query. */
+export const OUT_OF_TIME = "Out of time for this run";
+
+/**
+ * A query's timeout: 65 s at most (Wikidata gives up on a query after 60 s
+ * anyway), and never past `deadline` (ms since epoch), so a slow Wikidata
+ * can't hold a job past the platform's limit.
+ */
+function before(deadline: number): AbortSignal {
+  const left = deadline - Date.now();
+  if (left < 5_000) throw new Error(OUT_OF_TIME);
+  return AbortSignal.timeout(Math.min(65_000, left));
+}
+
+export async function fetchClubPlayers(wikipediaTitle: string, deadline = Infinity): Promise<Spell[]> {
   const url = `${WIKIDATA_SPARQL}?query=${encodeURIComponent(clubPlayersQuery(wikipediaTitle))}`;
   const res = await fetch(url, {
     headers: { Accept: "application/sparql-results+json", "User-Agent": USER_AGENT },
     cache: "no-store",
-    // Wikidata gives up on a query after 60 s anyway; don't let one club eat the run.
-    signal: AbortSignal.timeout(65_000),
+    signal: before(deadline),
   });
   if (!res.ok) throw new Error(`Wikidata answered ${res.status} for ${wikipediaTitle}`);
   return parseClubPlayers(await res.json());
@@ -166,7 +179,7 @@ export function parsePositions(json: { results: { bindings: Binding[] } }): Map<
 }
 
 /** Positions for players by Wikidata id, a couple of hundred per query. */
-export async function fetchPositions(playerQids: string[]): Promise<Map<string, Position>> {
+export async function fetchPositions(playerQids: string[], deadline = Infinity): Promise<Map<string, Position>> {
   const out = new Map<string, Position>();
   for (let i = 0; i < playerQids.length; i += 200) {
     const query = positionsQuery(playerQids.slice(i, i + 200));
@@ -175,7 +188,7 @@ export async function fetchPositions(playerQids: string[]): Promise<Map<string, 
       headers: { Accept: "application/sparql-results+json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
       body: new URLSearchParams({ query }),
       cache: "no-store",
-      signal: AbortSignal.timeout(65_000),
+      signal: before(deadline),
     });
     if (!res.ok) throw new Error(`Wikidata answered ${res.status} for positions`);
     for (const [q, p] of parsePositions(await res.json())) out.set(q, p);
@@ -259,29 +272,30 @@ export function parsePlayerFacts(facts: { results: { bindings: Binding[] } }, cl
 }
 
 /** One query, tried again after a pause when Wikidata is busy (429) or times out (5xx). */
-async function sparql(query: string, tries = 3): Promise<{ results: { bindings: Binding[] } }> {
+async function sparql(query: string, deadline = Infinity, tries = 3): Promise<{ results: { bindings: Binding[] } }> {
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(WIKIDATA_SPARQL, {
       method: "POST",
       headers: { Accept: "application/sparql-results+json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
       body: new URLSearchParams({ query }),
       cache: "no-store",
-      signal: AbortSignal.timeout(65_000),
+      signal: before(deadline),
     });
     if (res.ok) return res.json();
     if (attempt >= tries || (res.status !== 429 && res.status < 500)) throw new Error(`Wikidata answered ${res.status}`);
     // Wikidata says how long to wait when it's busy; otherwise wait a little longer each time.
-    const wait = Number(res.headers.get("retry-after")) || 5 * attempt;
-    await new Promise((r) => setTimeout(r, Math.min(wait, 30) * 1000));
+    const wait = Math.min(Number(res.headers.get("retry-after")) || 5 * attempt, 30) * 1000;
+    if (Date.now() + wait > deadline) throw new Error(OUT_OF_TIME);
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 
 /** Build B's facts for players by Wikidata id, a couple of hundred per query. */
-export async function fetchPlayerFacts(playerQids: string[]): Promise<Map<string, PlayerFacts>> {
+export async function fetchPlayerFacts(playerQids: string[], deadline = Infinity): Promise<Map<string, PlayerFacts>> {
   const out = new Map<string, PlayerFacts>();
   for (let i = 0; i < playerQids.length; i += 200) {
     const batch = playerQids.slice(i, i + 200);
-    const [facts, clubs] = [await sparql(playerFactsQuery(batch)), await sparql(careerClubsQuery(batch))];
+    const [facts, clubs] = [await sparql(playerFactsQuery(batch), deadline), await sparql(careerClubsQuery(batch), deadline)];
     for (const [q, f] of parsePlayerFacts(facts, clubs)) out.set(q, f);
   }
   return out;
@@ -333,6 +347,6 @@ export function parseClubExtras(json: { results: { bindings: Binding[] } }): { m
   return { managers: [...managers.values()], ground };
 }
 
-export async function fetchClubExtras(clubQid: string): Promise<{ managers: ManagerSpell[]; ground: Ground | null }> {
-  return parseClubExtras(await sparql(clubExtrasQuery(clubQid)));
+export async function fetchClubExtras(clubQid: string, deadline = Infinity): Promise<{ managers: ManagerSpell[]; ground: Ground | null }> {
+  return parseClubExtras(await sparql(clubExtrasQuery(clubQid), deadline));
 }

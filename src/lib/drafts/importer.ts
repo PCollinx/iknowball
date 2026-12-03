@@ -11,25 +11,33 @@ function chunks<T>(rows: T[]): T[][] {
   return Array.from({ length: Math.ceil(rows.length / BATCH) }, (_, i) => rows.slice(i * BATCH, (i + 1) * BATCH));
 }
 
-export type ImportResult = { club: string; players: number; spells: number; positions: number; facts: number; managers: number } | { club: string; error: string };
+/** `cut`: the extras (positions, facts, managers) the run's deadline left out. */
+export type ImportResult =
+  | { club: string; players: number; spells: number; positions: number; facts: number; managers: number; cut?: string[] }
+  | { club: string; error: string };
 
-/** Fetches one club's player histories from Wikidata and upserts them. */
-export async function importClub(club: TrackedClub): Promise<ImportResult> {
+/**
+ * Fetches one club's player histories from Wikidata and upserts them, with
+ * every query done by `deadline` (ms since epoch). The extras are skipped when
+ * time runs short; the spells are still saved.
+ */
+export async function importClub(club: TrackedClub, deadline = Infinity): Promise<ImportResult> {
   const admin = createAdminClient();
-  let ok = false;
+  let status = 500;
   try {
-    const result = await saveClub(admin, club, await fetchClubPlayers(club.wikipedia));
-    ok = !("error" in result);
+    const result = await saveClub(admin, club, await fetchClubPlayers(club.wikipedia, deadline), deadline);
+    if (!("error" in result)) status = result.cut?.length ? 206 : 200;
     return result;
   } finally {
-    // status 200 marks a finished import, so the next run can skip this club.
-    await admin.from("api_calls").insert({ source: "wikidata", endpoint: clubEndpoint(club), status_code: ok ? 200 : 500 });
+    // status 200 marks a finished import, so the next run can skip this club;
+    // 206 (extras cut short) has it tried again in full.
+    await admin.from("api_calls").insert({ source: "wikidata", endpoint: clubEndpoint(club), status_code: status });
   }
 }
 
 export const clubEndpoint = (club: TrackedClub) => `club:${club.wikipedia}`;
 
-async function saveClub(admin: ReturnType<typeof createAdminClient>, club: TrackedClub, spells: Spell[]): Promise<ImportResult> {
+async function saveClub(admin: ReturnType<typeof createAdminClient>, club: TrackedClub, spells: Spell[], deadline: number): Promise<ImportResult> {
   if (!spells.length) return { club: club.name, error: "No players found. Check the Wikipedia title." };
 
   // Keyed on short_name, the key the supporter list (fan_pick clubs) uses too.
@@ -68,7 +76,13 @@ async function saveClub(admin: ReturnType<typeof createAdminClient>, club: Track
 
   // Positions (GK, DEF, MID, FWD) place Free Recall shirts on the pitch. Only
   // known ones are written, so a Wikidata hiccup never wipes what we had.
-  const positions = await fetchPositions([...byPlayer.keys()]).catch(() => new Map<string, Position>());
+  // An extra that fails at the deadline was cut short, not refused by Wikidata.
+  const cut: string[] = [];
+  const skip = <T>(part: string, empty: T) => () => {
+    if (Date.now() >= deadline - 5_000) cut.push(part);
+    return empty;
+  };
+  const positions = await fetchPositions([...byPlayer.keys()], deadline).catch(skip("positions", new Map<string, Position>()));
   for (const line of ["GK", "DEF", "MID", "FWD"] as const) {
     const qids = [...positions].filter(([, p]) => p === line).map(([q]) => q);
     for (const batch of chunks(qids)) {
@@ -79,7 +93,7 @@ async function saveClub(admin: ReturnType<typeof createAdminClient>, club: Track
 
   // Nationality, height and career clubs (template build B). Like positions, a
   // Wikidata hiccup leaves what we had.
-  const facts = await fetchPlayerFacts([...byPlayer.keys()]).catch(() => new Map<string, PlayerFacts>());
+  const facts = await fetchPlayerFacts([...byPlayer.keys()], deadline).catch(skip("facts", new Map<string, PlayerFacts>()));
   const factRows = [...facts].flatMap(([q, f]) => {
     const s = byPlayer.get(q);
     return s ? [{ wikidata_qid: q, full_name: s.name, known_as: s.name, nationality: f.nationality, height_cm: f.heightCm, career_clubs: f.careerClubs }] : [];
@@ -90,7 +104,7 @@ async function saveClub(admin: ReturnType<typeof createAdminClient>, club: Track
   }
 
   // The club's managers in the Premier League era and its ground.
-  const extras = await fetchClubExtras(spells[0].clubQid).catch(() => null);
+  const extras = await fetchClubExtras(spells[0].clubQid, deadline).catch(skip("managers", null));
   if (extras) {
     if (extras.ground) {
       const { error } = await admin.from("clubs").update({ ground: extras.ground.name, ground_capacity: extras.ground.capacity }).eq("id", clubRow.id);
@@ -171,5 +185,5 @@ async function saveClub(admin: ReturnType<typeof createAdminClient>, club: Track
     if (error) throw error;
   }
 
-  return { club: club.name, players: byPlayer.size, spells: spells.length, positions: positions.size, facts: facts.size, managers: extras?.managers.length ?? 0 };
+  return { club: club.name, players: byPlayer.size, spells: spells.length, positions: positions.size, facts: facts.size, managers: extras?.managers.length ?? 0, ...(cut.length ? { cut } : {}) };
 }

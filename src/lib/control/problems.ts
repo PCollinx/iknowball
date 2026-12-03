@@ -56,7 +56,9 @@ export function matchDataProblems(r: MatchDataResult): string[] {
 }
 
 export function importProblems(r: ImportJobResult): string[] {
-  return r.results.flatMap((c) => ("error" in c ? [`${c.club}: ${c.error}`] : []));
+  return r.results.flatMap((c) =>
+    "error" in c ? [`${c.club}: ${c.error}`] : c.cut?.length ? [`${c.club}: out of time before its ${c.cut.join(", ")}; tried again next run.`] : [],
+  );
 }
 
 export function draftProblems(r: DraftResult): string[] {

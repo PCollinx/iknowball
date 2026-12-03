@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { clubPlayersQuery, nationName, parseClubPlayers, parsePositions, positionFromLabels, positionsQuery } from "./wikidata";
+import { describe, expect, it, vi } from "vitest";
+import { OUT_OF_TIME, clubPlayersQuery, fetchClubExtras, fetchClubPlayers, fetchPlayerFacts, nationName, parseClubPlayers, parsePositions, positionFromLabels, positionsQuery } from "./wikidata";
 
 const E = "http://www.wikidata.org/entity/";
 const row = (over: Record<string, string | undefined> = {}) => {
@@ -121,5 +121,24 @@ describe("nationName", () => {
     expect(nationName(" Nigeria ")).toBe("Nigeria");
     expect(nationName("")).toBeNull();
     expect(nationName(undefined)).toBeNull();
+  });
+});
+
+describe("the run's deadline", () => {
+  it("sends no query once the deadline is under 5 s away", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const soon = Date.now() + 4_000;
+    await expect(fetchClubPlayers("Arsenal F.C.", soon)).rejects.toThrow(OUT_OF_TIME);
+    await expect(fetchPlayerFacts(["Q1"], soon)).rejects.toThrow(OUT_OF_TIME);
+    await expect(fetchClubExtras("Q9617", soon)).rejects.toThrow(OUT_OF_TIME);
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it("doesn't wait to retry past the deadline", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("busy", { status: 503, headers: { "retry-after": "20" } }));
+    await expect(fetchClubExtras("Q9617", Date.now() + 15_000)).rejects.toThrow(OUT_OF_TIME);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockRestore();
   });
 });
