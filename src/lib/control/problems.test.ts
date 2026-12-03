@@ -18,6 +18,12 @@ describe("job problems", () => {
     expect(importProblems({ results: [{ club: "Arsenal", error: "Wikidata timed out" }, { club: "Chelsea", players: 1, spells: 1, positions: 0, facts: 0, managers: 0 }], failed: 1, left: [] })).toEqual(["Arsenal: Wikidata timed out"]);
   });
 
+  it("names a club whose extras the run's deadline cut short", () => {
+    expect(importProblems({ results: [{ club: "Chelsea", players: 1, spells: 1, positions: 1, facts: 0, managers: 0, cut: ["facts", "managers"] }], failed: 0, left: [] })).toEqual([
+      "Chelsea: out of time before its facts, managers; tried again next run.",
+    ]);
+  });
+
   it("wants both parts of today's and tomorrow's Daily scheduled", () => {
     const rows = [
       { play_date: "2026-10-31", part: 1, status: "scheduled" },
