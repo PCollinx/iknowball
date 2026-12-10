@@ -11,11 +11,12 @@ function holdError(event: ErrorEvent | PromiseRejectionEvent) {
 }
 
 function loadSentry(dsn: string) {
-  import("@sentry/nextjs").then((Sentry) => {
+  Promise.all([import("@sentry/nextjs"), import("@/lib/sentry/ignore")]).then(([Sentry, { IGNORED_BROWSER_ERRORS }]) => {
     Sentry.init({
       dsn,
       environment: process.env.NEXT_PUBLIC_VERCEL_ENV ?? "development",
       tracesSampleRate: 0,
+      ignoreErrors: IGNORED_BROWSER_ERRORS,
     });
     window.removeEventListener("error", holdError);
     window.removeEventListener("unhandledrejection", holdError);
