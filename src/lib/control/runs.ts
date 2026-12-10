@@ -74,6 +74,18 @@ const WORK: Record<JobName, () => Promise<Outcome>> = {
   },
 };
 
+/**
+ * What a job's problems are reported to Sentry as. A plain captureMessage came
+ * in with a stack but no error type, so Sentry titled the issue by the minified
+ * function name ("tE"); a named error makes it "JobProblem: match-data: …".
+ */
+export class JobProblem extends Error {
+  override name = "JobProblem";
+  constructor(job: string, problem: string) {
+    super(`${job}: ${problem}`);
+  }
+}
+
 export type JobRun = { job: JobName; status: "ok" | "warning" | "failed"; summary: unknown; problems: string[] };
 
 /** Runs a job, logs the run and reports problems. Never throws: a failure comes back as status "failed". */
@@ -85,7 +97,7 @@ export async function runJob(job: JobName, trigger: "cron" | "manual" = "cron", 
     const { summary, problems } = await work();
     run = { job, status: problems.length ? "warning" : "ok", summary, problems };
     if (problems.length)
-      Sentry.captureMessage(`${job}: ${problems[0]}`, { level: "warning", fingerprint: ["job", job, "problems"], tags: { job }, extra: { problems } });
+      Sentry.captureException(new JobProblem(job, problems[0]), { level: "warning", fingerprint: ["job", job, "problems"], tags: { job }, extra: { problems } });
   } catch (e) {
     const message = e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String(e.message) : String(e);
     run = { job, status: "failed", summary: null, problems: [message] };
@@ -120,7 +132,7 @@ export async function checkJobs(now = new Date()) {
   for (const stale of staleRuns(await latestRuns(), now)) {
     if (stale.runId)
       await admin.from("job_runs").update({ status: "failed", finished_at: now.toISOString(), problems: [stale.message] }).eq("id", stale.runId);
-    Sentry.captureMessage(`${stale.job}: ${stale.message}`, { level: "error", fingerprint: ["job", stale.job, stale.kind], tags: { job: stale.job } });
+    Sentry.captureException(new JobProblem(stale.job, stale.message), { level: "error", fingerprint: ["job", stale.job, stale.kind], tags: { job: stale.job } });
   }
   // Two months of runs is plenty to look back on.
   await admin.from("job_runs").delete().lt("started_at", new Date(now.getTime() - 60 * 86_400_000).toISOString());
